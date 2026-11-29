@@ -1,0 +1,12 @@
+manifest_version: 2
+name: api-balance
+version: "1.1.0"
+description: >-
+  Backend for the desktop status-bar chip that shows how many tokens are left on the provider
+  of the currently selected model. Resolves that model's provider, finds its balance endpoint
+  (GridAPI, ApiDuck, OpenRouter, Nous portal) and returns the remaining balance as JSON. Nothing
+  is sent anywhere but the provider's own API.
+author: sergey
+license: MIT
+tags: [desktop, status-bar, billing, tokens]
+requires_hermes: ">=0.23.0"
