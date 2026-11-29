@@ -5,6 +5,8 @@ the **currently selected model** — not just the profile's configured default.
 
 ![chip](https://img.shields.io/badge/status-beta-orange) — a personal plugin, not shipped with Hermes.
 
+README in Russian: [README.ru.md](README.ru.md)
+
 ## What it does
 
 - The chip sits in the status bar (right area): **icon · `Provider: 12.8M`**.
