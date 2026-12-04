@@ -20,6 +20,7 @@ README in Russian: [README.ru.md](README.ru.md)
 ```
 desktop-plugin/    ~/.hermes/desktop-plugins/api-balance/plugin.js — the chip itself
 agent-plugin/      ~/.hermes/plugins/api-balance/ — the backend the chip reads
+install/           install.sh (macOS/Linux) and install.ps1 (Windows) — see Install
 ```
 
 The chip holds no credentials: it calls `GET /api/plugins/api-balance/balance?model=<slug>`
@@ -40,12 +41,71 @@ Anything else reports `available: false` with a reason instead of a guess.
 
 ## Install
 
-Copy the halves in place and enable the plugin:
+One script does the whole job: it copies both halves into `$HERMES_HOME`, enables the plugin in
+`plugins.enabled` and restarts the gateway. Nothing to copy by hand.
+
+### macOS / Linux
 
 ```bash
-cp -r desktop-plugin ~/.hermes/desktop-plugins/api-balance
-cp -r agent-plugin ~/.hermes/plugins/api-balance
-# then add `api-balance` to plugins.enabled in ~/.hermes/config.yaml and restart the gateway
+git clone https://github.com/sergey1900/api-balance.git
+cd api-balance
+./install/install.sh
+```
+
+| Flag | Effect |
+|---|---|
+| `--dry-run` | print every action, change nothing |
+| `--profile work` | install into `$HERMES_HOME/profiles/work` |
+| `--hermes-home DIR` | install into another Hermes home |
+| `--source DIR` | use a local checkout instead of fetching |
+| `--ref REF` | git ref to fetch when there is no checkout (default `master`) |
+| `--no-restart` | leave the gateway alone |
+| `--uninstall` | remove both halves |
+
+No checkout at hand? The repo is private, so pass a token with `Contents: read`:
+`GITHUB_TOKEN=ghp_… bash install/install.sh`.
+
+### Windows (PowerShell)
+
+```powershell
+git clone https://github.com/sergey1900/api-balance.git
+cd api-balance
+powershell -ExecutionPolicy Bypass -File .\install\install.ps1
+```
+
+The same options: `-DryRun`, `-Profile work`, `-HermesHome 'C:\Users\you\.hermes'`, `-Source DIR`,
+`-Ref REF`, `-NoRestart`, `-Uninstall`, plus `-Yes` to skip the uninstall confirmation.
+The script needs Windows PowerShell 5.1 or PowerShell 7 — both ship with Windows.
+
+### What gets written
+
+| Half | Target |
+|---|---|
+| backend (`plugin.yaml`, `__init__.py`, `dashboard/`) | `$HERMES_HOME/plugins/api-balance/` |
+| chip (`desktop-plugin/plugin.js`) | `$HERMES_HOME/desktop-plugins/api-balance/plugin.js` |
+
+then `hermes plugins enable api-balance` and `hermes gateway restart`. The chip shows up at the
+right of the status bar; if it does not, restart Hermes Desktop or run ⌘K → **Reload desktop
+plugins**.
+
+The chip has to stay a *standalone* `desktop-plugins/` folder. A copy under
+`plugins/api-balance/desktop/` makes the loader adopt it as the package's opt-in half, and the chip
+then stays off until it is toggled by hand.
+
+### Manual install
+
+```bash
+mkdir -p ~/.hermes/plugins/api-balance ~/.hermes/desktop-plugins/api-balance
+cp -r agent-plugin/. ~/.hermes/plugins/api-balance/
+cp desktop-plugin/plugin.js ~/.hermes/desktop-plugins/api-balance/plugin.js
+hermes plugins enable api-balance && hermes gateway restart
+```
+
+### Uninstall
+
+```bash
+./install/install.sh --uninstall      # macOS / Linux
+.\install\install.ps1 -Uninstall      # Windows
 ```
 
 Both sides hot-reload: the desktop watches `plugin.js` (saves apply live), the backend router

@@ -18,6 +18,7 @@
 ```
 desktop-plugin/    ~/.hermes/desktop-plugins/api-balance/plugin.js — сам чип
 agent-plugin/      ~/.hermes/plugins/api-balance/ — бэкенд, который читает чип
+install/           install.sh (macOS/Linux) и install.ps1 (Windows) — см. Установка
 ```
 
 Чип не хранит ключей: он вызывает `GET /api/plugins/api-balance/balance?model=<slug>` через
@@ -38,12 +39,70 @@ agent-plugin/      ~/.hermes/plugins/api-balance/ — бэкенд, которы
 
 ## Установка
 
-Скопировать обе половины на место и включить плагин:
+Один скрипт делает всё: копирует обе половины в `$HERMES_HOME`, включает плагин в
+`plugins.enabled` и перезапускает гейтвей. Руками ничего копировать не нужно.
+
+### macOS / Linux
 
 ```bash
-cp -r desktop-plugin ~/.hermes/desktop-plugins/api-balance
-cp -r agent-plugin ~/.hermes/plugins/api-balance
-# затем добавить `api-balance` в plugins.enabled в ~/.hermes/config.yaml и перезапустить гейтвей
+git clone https://github.com/sergey1900/api-balance.git
+cd api-balance
+./install/install.sh
+```
+
+| Флаг | Что делает |
+|---|---|
+| `--dry-run` | показать все действия, ничего не меняя |
+| `--profile work` | поставить в `$HERMES_HOME/profiles/work` |
+| `--hermes-home DIR` | другой Hermes home |
+| `--source DIR` | взять локальную копию репозитория вместо скачивания |
+| `--ref REF` | ветка/тег для скачивания (по умолчанию `master`) |
+| `--no-restart` | не трогать гейтвей |
+| `--uninstall` | удалить обе половины |
+
+Нет клона под рукой? Репозиторий приватный, поэтому нужен токен с `Contents: read`:
+`GITHUB_TOKEN=ghp_… bash install/install.sh`.
+
+### Windows (PowerShell)
+
+```powershell
+git clone https://github.com/sergey1900/api-balance.git
+cd api-balance
+powershell -ExecutionPolicy Bypass -File .\install\install.ps1
+```
+
+Флаги те же: `-DryRun`, `-Profile work`, `-HermesHome 'C:\Users\you\.hermes'`, `-Source DIR`,
+`-Ref REF`, `-NoRestart`, `-Uninstall`, плюс `-Yes` — не спрашивать подтверждение при удалении.
+Нужен Windows PowerShell 5.1 или PowerShell 7 — оба уже есть в Windows.
+
+### Что куда кладётся
+
+| Половина | Куда |
+|---|---|
+| бэкенд (`plugin.yaml`, `__init__.py`, `dashboard/`) | `$HERMES_HOME/plugins/api-balance/` |
+| чип (`desktop-plugin/plugin.js`) | `$HERMES_HOME/desktop-plugins/api-balance/plugin.js` |
+
+затем `hermes plugins enable api-balance` и `hermes gateway restart`. Чип появляется справа в
+статус-баре; если нет — перезапустить Hermes Desktop или ⌘K → **Reload desktop plugins**.
+
+Чип обязан остаться отдельной папкой в `desktop-plugins/`. Копия в
+`plugins/api-balance/desktop/` заставит загрузчик принять её за opt-in половину пакета, и чип
+останется выключенным до ручного включения.
+
+### Установка вручную
+
+```bash
+mkdir -p ~/.hermes/plugins/api-balance ~/.hermes/desktop-plugins/api-balance
+cp -r agent-plugin/. ~/.hermes/plugins/api-balance/
+cp desktop-plugin/plugin.js ~/.hermes/desktop-plugins/api-balance/plugin.js
+hermes plugins enable api-balance && hermes gateway restart
+```
+
+### Удаление
+
+```bash
+./install/install.sh --uninstall      # macOS / Linux
+.\install\install.ps1 -Uninstall      # Windows
 ```
 
 Обе половины перечитываются на лету: десктоп следит за `plugin.js` (сохранение применяется сразу),

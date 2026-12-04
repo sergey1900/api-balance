@@ -1,0 +1,10 @@
+# Shell scripts and sources stay LF on every platform: a CRLF install.sh dies
+# with "$'\r': command not found" in bash (Git Bash on Windows included).
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.yaml text eol=lf
+*.ps1 text eol=crlf
+*.md text eol=lf
