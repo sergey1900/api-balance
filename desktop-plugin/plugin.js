@@ -67,6 +67,22 @@ const REASONS = {
   unsupported_provider: 'провайдер не отдаёт баланс'
 }
 
+/** DeepSeek's peak windows in Moscow time (the schedule is fixed in UTC, MSK = UTC+3, no DST):
+ *  Mon-Fri 04:00-07:00 and 09:00-13:00. Weekends are off-peak in full. */
+const PEAK_WINDOWS_MSK = [[4, 7], [9, 13]]
+
+/** Peak flag computed in the chip as well: the colour must not depend on the backend being up to
+ *  date (or on a field an older backend does not send). */
+const peakNow = () => {
+  const moment = new Date(Date.now() + 3 * 60 * 60 * 1000) // Moscow wall clock
+  const day = moment.getUTCDay()
+  if (day === 0 || day === 6) {
+    return false
+  }
+  const hour = moment.getUTCHours() + moment.getUTCMinutes() / 60
+  return PEAK_WINDOWS_MSK.some(([from, to]) => hour >= from && hour < to)
+}
+
 /** "в 12:00 МСК" — the user reads times in Moscow time, the schedule itself is UTC. */
 const mskTime = iso => {
   const moment = new Date(iso)
@@ -162,20 +178,16 @@ function BalanceChip({ rest }) {
   const label = who.length > 12 ? who.slice(0, 11) + '…' : who
   const share = typeof data.total === 'number' && data.total > 0 ? data.remaining / data.total : null
   const empty = data.spendable === false || (typeof data.remaining === 'number' && data.remaining <= 0)
-  // DeepSeek's rate card drives the colour: peak (x2) orange, off-peak green. Other providers
-  // keep the neutral tone, red only when the credit is actually gone.
-  const tone = empty
-    ? 'text-(--ui-danger,#f87171)'
-    : data.peak === true
-      ? 'text-(--ui-warning,#fb923c)'
-      : data.peak === false
-        ? 'text-(--ui-success,#4ade80)'
-        : share !== null && share < 0.05
-          ? 'text-(--ui-warning,var(--ui-text-secondary))'
-          : 'text-(--ui-text-tertiary)'
+  // DeepSeek's rate card drives the colour: peak (x2) orange, off-peak green. The backend's flag
+  // wins when it sends one; otherwise the chip computes it from the clock (fixed MSK windows).
+  const peak = typeof data.peak === 'boolean' ? data.peak : peakNow()
+  // Inline colour, not a utility class: the chip must paint on any desktop build, whatever its
+  // Tailwind theme knows.
+  const tint = empty ? '#f87171' : data.unit === 'money' ? (peak ? '#fb923c' : '#4ade80') : null
+  const tone = share !== null && share < 0.05 ? 'text-(--ui-warning,var(--ui-text-secondary))' : 'text-(--ui-text-tertiary)'
 
   return jsx(Tip, {
-    label: tooltip(data),
+    label: tooltip({ ...data, peak }),
     children: jsxs('button', {
       className: cn(
         'inline-flex h-full items-center gap-1 px-1.5 text-[0.6875rem] transition-colors',
@@ -183,6 +195,7 @@ function BalanceChip({ rest }) {
         'hover:bg-(--chrome-action-hover) hover:text-foreground'
       ),
       type: 'button',
+      style: tint ? { color: tint } : undefined,
       onClick: () => {
         haptic('tap')
         query.refetch()
