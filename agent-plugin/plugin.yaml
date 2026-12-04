@@ -1,6 +1,6 @@
 manifest_version: 2
 name: api-balance
-version: "1.2.0"
+version: "1.3.0"
 description: >-
   Backend for the desktop status-bar chip that shows what is left on the provider of the
   currently selected model. Resolves that model's provider (config entries, vendor-prefixed
