@@ -230,7 +230,11 @@ restart_gateway() {
 
 if [ "$UNINSTALL" = 1 ]; then
   step "Removing API Balance from $HH"
-  if [ "$DRY" = 0 ] && [ "$ASSUME_YES" = 0 ] && [ -t 0 ]; then
+  if [ "$DRY" = 0 ] && [ "$ASSUME_YES" = 0 ]; then
+    if [ ! -t 0 ]; then
+      # A piped run has no stdin left to ask on; deleting without a yes would be silent.
+      die "refusing to uninstall in a non-interactive shell without confirmation: add -y"
+    fi
     printf 'Remove %s and %s? [y/N] ' "$PKG_DIR" "$CHIP_DIR"
     read -r answer
     case "$answer" in y|Y|yes|YES) ;; *) die "cancelled" ;; esac

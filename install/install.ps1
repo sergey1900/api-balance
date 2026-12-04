@@ -73,7 +73,14 @@ function Write-Step([string]$Text) { Write-Host ''; Write-Host "> $Text" -Foregr
 function Write-Ok([string]$Text)   { Write-Host "[ok] $Text" -ForegroundColor Green }
 function Write-Note([string]$Text) { Write-Host "     $Text" -ForegroundColor DarkGray }
 function Write-Warn([string]$Text) { Write-Host "[!!] $Text" -ForegroundColor Yellow }
-function Fail([string]$Text)       { Write-Host "[xx] $Text" -ForegroundColor Red; exit 1 }
+# Under `irm ... | iex` an `exit` would close the user's shell, so a one-liner run
+# throws instead; a normal -File run still ends with exit code 1.
+$Script:RunAsFile = [bool]$PSCommandPath
+function Fail([string]$Text) {
+    Write-Host "[xx] $Text" -ForegroundColor Red
+    if ($Script:RunAsFile) { exit 1 }
+    throw $Text
+}
 
 # Run a scriptblock, or describe it under -DryRun.
 function Invoke-Step {
