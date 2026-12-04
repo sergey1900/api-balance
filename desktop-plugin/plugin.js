@@ -182,8 +182,9 @@ function BalanceChip({ rest }) {
   // wins when it sends one; otherwise the chip computes it from the clock (fixed MSK windows).
   const peak = typeof data.peak === 'boolean' ? data.peak : peakNow()
   // Inline colour, not a utility class: the chip must paint on any desktop build, whatever its
-  // Tailwind theme knows.
-  const tint = empty ? '#f87171' : data.unit === 'money' ? (peak ? '#fb923c' : '#4ade80') : null
+  // Tailwind theme knows. Muted tones on purpose — the chip sits in the status bar all day and a
+  // saturated green/orange reads as an alert.
+  const tint = empty ? '#c98686' : data.unit === 'money' ? (peak ? '#d9a878' : '#8db99b') : null
   const tone = share !== null && share < 0.05 ? 'text-(--ui-warning,var(--ui-text-secondary))' : 'text-(--ui-text-tertiary)'
 
   return jsx(Tip, {
