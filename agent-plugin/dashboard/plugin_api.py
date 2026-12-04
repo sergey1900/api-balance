@@ -23,6 +23,7 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -343,6 +344,42 @@ def _balance_currency_shape(base_url: str, api_key: Optional[str]) -> Optional[d
     }
 
 
+# DeepSeek's rate card: peak (2x) Mon-Fri 01:00-04:00 and 06:00-10:00 UTC; every other hour,
+# weekends and Chinese public holidays in full are off-peak (half the peak rate).
+_DEEPSEEK_PEAK_WINDOWS = ((1, 4), (6, 10))
+_DEEPSEEK_HOLIDAYS_ENV = "API_BALANCE_DEEPSEEK_HOLIDAYS"
+
+
+def _deepseek_is_peak(moment: "datetime", holidays: set[str]) -> bool:
+    if moment.strftime("%Y-%m-%d") in holidays or moment.weekday() >= 5:
+        return False
+    hour = moment.hour + moment.minute / 60.0
+    return any(start <= hour < end for start, end in _DEEPSEEK_PEAK_WINDOWS)
+
+
+def _deepseek_rate(now: Optional["datetime"] = None) -> dict[str, Any]:
+    """``{"peak": bool, "rate_changes_at": iso}`` for DeepSeek's rate card, in UTC.
+
+    DeepSeek publishes no machine-readable holiday calendar, so Chinese public holidays are read
+    from ``API_BALANCE_DEEPSEEK_HOLIDAYS`` (comma-separated ``YYYY-MM-DD``); without it the chip
+    guesses from the weekday and the two peak windows only.
+    """
+    now = now or datetime.now(timezone.utc)
+    raw = _env_value(_DEEPSEEK_HOLIDAYS_ENV) or ""
+    holidays = {item.strip() for item in raw.split(",") if item.strip()}
+    peak = _deepseek_is_peak(now, holidays)
+    moment = now.replace(second=0, microsecond=0)
+    for _ in range(7 * 24 * 60):  # a week of minutes is enough to reach the next flip
+        moment += timedelta(minutes=1)
+        if _deepseek_is_peak(moment, holidays) != peak:
+            break
+    return {
+        "peak": peak,
+        "rate": "peak" if peak else "off_peak",
+        "rate_changes_at": moment.isoformat(),
+    }
+
+
 def _money(value: Any) -> Optional[float]:
     """A provider's money field as a float — DeepSeek sends decimal STRINGS (``"63.34"``)."""
     if isinstance(value, bool):
@@ -390,6 +427,7 @@ def _balance_deepseek_shape(base_url: str, api_key: Optional[str]) -> Optional[d
         "topped_up": _money(row.get("topped_up_balance")),
         # DeepSeek's own "is the account funded enough to serve calls" flag.
         "spendable": bool(payload.get("is_available", True)),
+        **_deepseek_rate(),
         "endpoint": path,
     }
 

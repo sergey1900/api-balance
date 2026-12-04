@@ -11,6 +11,8 @@ README in Russian: [README.ru.md](README.ru.md)
 ## What it does
 
 - The chip sits in the status bar (right area): **icon · `Provider: 12.8M`** or **`DeepSeek: ¥63.29`**.
+  On DeepSeek the chip's colour follows the rate card: orange during peak hours (2× the off-peak
+  price, Mon–Fri 01:00–04:00 and 06:00–10:00 UTC), green off-peak; hover says when the rate flips.
 - It subscribes to the desktop composer's live model (`host.state.model`). Switching the model
   in the composer instantly re-reads the balance from that model's provider.
 - The popover shows a breakdown: provider, model, currency, limit, used, topped up, granted,
