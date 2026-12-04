@@ -21,9 +21,15 @@ README in Russian: [README.ru.md](README.ru.md)
 
 ## Layout
 
+The repository root **is** the plugin package (`plugin.yaml`, `__init__.py`, `dashboard/`), with
+the desktop half beside it in `desktop/` — the shape Hermes Desktop's "Install plugin" dialog and
+`hermes plugins install` both expect from a repository URL.
+
 ```
-desktop-plugin/    ~/.hermes/desktop-plugins/api-balance/plugin.js — the chip itself
-agent-plugin/      ~/.hermes/plugins/api-balance/ — the backend the chip reads
+plugin.yaml        manifest of the agent half
+__init__.py        package entry (register is empty: the work is in dashboard/)
+dashboard/         the backend routes the chip reads (plugin_api.py, manifest.json)
+desktop/plugin.js  the status-bar chip itself
 install/           install.sh (macOS/Linux) and install.ps1 (Windows) — see Install
 ```
 
@@ -103,22 +109,27 @@ The script needs Windows PowerShell 5.1 or PowerShell 7 — both ship with Windo
 | Half | Target |
 |---|---|
 | backend (`plugin.yaml`, `__init__.py`, `dashboard/`) | `$HERMES_HOME/plugins/api-balance/` |
-| chip (`desktop-plugin/plugin.js`) | `$HERMES_HOME/desktop-plugins/api-balance/plugin.js` |
+| chip (`desktop/plugin.js`) | `$HERMES_HOME/desktop-plugins/api-balance/plugin.js` |
 
 then `hermes plugins enable api-balance` and `hermes gateway restart`. The chip shows up at the
 right of the status bar; if it does not, restart Hermes Desktop or run ⌘K → **Reload desktop
 plugins**.
 
-The chip has to stay a *standalone* `desktop-plugins/` folder. A copy under
-`plugins/api-balance/desktop/` makes the loader adopt it as the package's opt-in half, and the chip
-then stays off until it is toggled by hand.
+### Install from Hermes Desktop
+
+Settings → Plugins → **Install plugin** → paste the repository URL
+(`https://github.com/sergey1900/api-balance`) → **Review repository**. The dialog reads the repo
+root, sees both halves (`agent` from `plugin.yaml` + `dashboard/`, `desktop` from `desktop/plugin.js`)
+and installs them itself: the backend into the profile's `plugins/`, the chip into the app-level
+`desktop-plugins/`. The repository is private, so the machine needs access to it (a signed-in
+GitHub account or a token) — or make the repo public first.
 
 ### Manual install
 
 ```bash
 mkdir -p ~/.hermes/plugins/api-balance ~/.hermes/desktop-plugins/api-balance
-cp -r agent-plugin/. ~/.hermes/plugins/api-balance/
-cp desktop-plugin/plugin.js ~/.hermes/desktop-plugins/api-balance/plugin.js
+cp plugin.yaml __init__.py -r dashboard ~/.hermes/plugins/api-balance/
+cp desktop/plugin.js ~/.hermes/desktop-plugins/api-balance/plugin.js
 hermes plugins enable api-balance && hermes gateway restart
 ```
 

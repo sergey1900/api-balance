@@ -19,9 +19,15 @@
 
 ## Структура
 
+Корень репозитория — **это и есть плагин** (`plugin.yaml`, `__init__.py`, `dashboard/`), а десктопная
+половина лежит рядом в `desktop/`: ровно та раскладка, которую ждут диалог «Установка плагина» в
+Hermes Desktop и `hermes plugins install` от URL репозитория.
+
 ```
-desktop-plugin/    ~/.hermes/desktop-plugins/api-balance/plugin.js — сам чип
-agent-plugin/      ~/.hermes/plugins/api-balance/ — бэкенд, который читает чип
+plugin.yaml        манифест агентной половины
+__init__.py        вход пакета (register пустой: вся работа в dashboard/)
+dashboard/         бэкенд-роуты, которые читает чип (plugin_api.py, manifest.json)
+desktop/plugin.js  сам чип статус-бара
 install/           install.sh (macOS/Linux) и install.ps1 (Windows) — см. Установка
 ```
 
@@ -102,21 +108,26 @@ powershell -ExecutionPolicy Bypass -File .\install\install.ps1
 | Половина | Куда |
 |---|---|
 | бэкенд (`plugin.yaml`, `__init__.py`, `dashboard/`) | `$HERMES_HOME/plugins/api-balance/` |
-| чип (`desktop-plugin/plugin.js`) | `$HERMES_HOME/desktop-plugins/api-balance/plugin.js` |
+| чип (`desktop/plugin.js`) | `$HERMES_HOME/desktop-plugins/api-balance/plugin.js` |
 
 затем `hermes plugins enable api-balance` и `hermes gateway restart`. Чип появляется справа в
 статус-баре; если нет — перезапустить Hermes Desktop или ⌘K → **Reload desktop plugins**.
 
-Чип обязан остаться отдельной папкой в `desktop-plugins/`. Копия в
-`plugins/api-balance/desktop/` заставит загрузчик принять её за opt-in половину пакета, и чип
-останется выключенным до ручного включения.
+### Установка из Hermes Desktop
+
+Настройки → Plugins → **Установка плагина** → вставить URL репозитория
+(`https://github.com/sergey1900/api-balance`) → **Review repository**. Диалог читает корень
+репозитория, видит обе половины (`agent` по `plugin.yaml` + `dashboard/`, `desktop` по
+`desktop/plugin.js`) и ставит их сам: бэкенд — в `plugins/` профиля, чип — в общий
+`desktop-plugins/`. Репозиторий приватный, поэтому машине нужен доступ к нему (залогиненный
+GitHub или токен) — либо сделай репозиторий публичным.
 
 ### Установка вручную
 
 ```bash
 mkdir -p ~/.hermes/plugins/api-balance ~/.hermes/desktop-plugins/api-balance
-cp -r agent-plugin/. ~/.hermes/plugins/api-balance/
-cp desktop-plugin/plugin.js ~/.hermes/desktop-plugins/api-balance/plugin.js
+cp plugin.yaml __init__.py -r dashboard ~/.hermes/plugins/api-balance/
+cp desktop/plugin.js ~/.hermes/desktop-plugins/api-balance/plugin.js
 hermes plugins enable api-balance && hermes gateway restart
 ```
 

@@ -26,8 +26,8 @@ cleanup() { rm -rf "$STAGE"; return 0; }
 trap cleanup EXIT INT TERM
 
 mkdir -p "$STAGE/api-balance"
-cp -R "$REPO_ROOT/agent-plugin" "$REPO_ROOT/desktop-plugin" "$STAGE/api-balance/"
-rm -rf "$STAGE/api-balance/agent-plugin/__pycache__"
+cp -R "$REPO_ROOT/plugin.yaml" "$REPO_ROOT/__init__.py" "$REPO_ROOT/dashboard" "$REPO_ROOT/desktop" "$STAGE/api-balance/"
+rm -rf "$STAGE/api-balance/dashboard/__pycache__"
 find "$STAGE" -name '._*' -delete 2>/dev/null || true
 
 mkdir -p "$DEST"
@@ -35,11 +35,11 @@ tar -czf "$DEST/api-balance.tar.gz" -C "$STAGE" api-balance
 python3 -m zipfile -c "$DEST/api-balance.zip" "$STAGE/api-balance" >/dev/null
 
 cp "$REPO_ROOT/install/install.sh" "$REPO_ROOT/install/install.ps1" "$DEST/"
-cp "$REPO_ROOT/desktop-plugin/plugin.js" "$DEST/plugin.js"
+cp "$REPO_ROOT/desktop/plugin.js" "$DEST/plugin.js"
 chmod 644 "$DEST"/*
 chmod 755 "$DEST/install.sh"
 
-VERSION=$(grep -m1 '^version:' "$REPO_ROOT/agent-plugin/plugin.yaml" | sed -E 's/.*"([^"]+)".*/\1/; s/^version:[[:space:]]*//' || true)
+VERSION=$(grep -m1 '^version:' "$REPO_ROOT/plugin.yaml" | sed -E 's/.*"([^"]+)".*/\1/; s/^version:[[:space:]]*//' || true)
 COMMIT=$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
 printf '%s %s\n' "${VERSION:-unknown}" "$COMMIT" > "$DEST/version.txt"
 

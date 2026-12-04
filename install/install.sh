@@ -4,8 +4,12 @@
 #
 # Installs BOTH halves of the plugin and turns it on:
 #
-#   agent-plugin/    -> $HERMES_HOME/plugins/api-balance/           backend routes
-#   desktop-plugin/  -> $HERMES_HOME/desktop-plugins/api-balance/   status-bar chip
+#   the repository root  -> $HERMES_HOME/plugins/api-balance/           backend routes
+#   desktop/plugin.js    -> $HERMES_HOME/desktop-plugins/api-balance/   status-bar chip
+#
+# The repository IS the plugin package (plugin.yaml + dashboard/ + desktop/), so the same URL can be
+# installed through Hermes Desktop's "Install plugin" dialog: it reads the manifest, the dashboard
+# backend and the desktop half straight from the root.
 #
 # then enables it in plugins.enabled and restarts the gateway.
 #
@@ -187,20 +191,20 @@ fetch_repo() {
 
   tar -xzf "$archive" -C "$TMP_DIR" || die "could not unpack the archive"
   for dir in "$TMP_DIR"/*/; do
-    if [ -f "$dir/agent-plugin/plugin.yaml" ]; then
+    if [ -f "$dir/plugin.yaml" ]; then
       printf '%s' "${dir%/}"
       return 0
     fi
   done
-  die "the archive has no agent-plugin/plugin.yaml"
+  die "the archive has no plugin.yaml"
 }
 
 if [ -n "$SOURCE" ]; then
   SRC=$(expand_tilde "$SOURCE")
-  [ -f "$SRC/agent-plugin/plugin.yaml" ] || die "--source $SRC is not an api-balance checkout"
-elif [ -n "$REPO_ROOT" ] && [ -f "$REPO_ROOT/agent-plugin/plugin.yaml" ]; then
+  [ -f "$SRC/plugin.yaml" ] || die "--source $SRC is not an api-balance checkout"
+elif [ -n "$REPO_ROOT" ] && [ -f "$REPO_ROOT/plugin.yaml" ]; then
   SRC="$REPO_ROOT"
-elif [ -f "$PWD/agent-plugin/plugin.yaml" ]; then
+elif [ -f "$PWD/plugin.yaml" ]; then
   SRC="$PWD"
 else
   SRC=""
@@ -274,39 +278,31 @@ if [ -z "$SRC" ]; then
   ok "downloaded to $SRC"
 fi
 
-VERSION=$(grep -m1 '^version:' "$SRC/agent-plugin/plugin.yaml" | sed -E 's/.*"([^"]+)".*/\1/; s/^version:[[:space:]]*//' || true)
+VERSION=$(grep -m1 '^version:' "$SRC/plugin.yaml" | sed -E 's/.*"([^"]+)".*/\1/; s/^version:[[:space:]]*//' || true)
 [ -n "$VERSION" ] || VERSION="unknown"
 
 step "Installing API Balance $VERSION into $HH"
 
 run mkdir -p "$PKG_DIR" "$CHIP_DIR"
 
-# Backend half. rsync keeps the target clean without touching a .git from
-# `hermes plugins install`; cp -R is the fallback when rsync is missing.
-if command -v rsync >/dev/null 2>&1; then
-  run rsync -a --delete --exclude '.git/' --exclude '__pycache__/' "$SRC/agent-plugin/" "$PKG_DIR/"
-else
-  run cp -R "$SRC/agent-plugin/." "$PKG_DIR/"
-  if [ "$DRY" = 0 ]; then
-    find "$PKG_DIR" -type d -name '__pycache__' -prune -exec rm -rf {} + 2>/dev/null || true
-    find "$PKG_DIR" -name '._*' -delete 2>/dev/null || true
-  fi
-  note "rsync not found: files copied over the old install (stale files may remain)"
+# Backend half: the repository root IS the package. install/, the READMEs and LICENSE are
+# repository furniture, so the copy names the parts instead of rsyncing the whole tree.
+run rm -rf "$PKG_DIR"
+run mkdir -p "$PKG_DIR"
+for item in plugin.yaml __init__.py dashboard; do
+  run cp -R "$SRC/$item" "$PKG_DIR/"
+done
+if [ "$DRY" = 0 ]; then
+  find "$PKG_DIR" -type d -name '__pycache__' -prune -exec rm -rf {} + 2>/dev/null || true
+  find "$PKG_DIR" -name '._*' -delete 2>/dev/null || true
 fi
 done_ "backend  -> $PKG_DIR"
 
 # Desktop half. A standalone chip under desktop-plugins/ loads enabled by
 # default; the .hermes-package.json marker would flip it to opt-in, so drop it.
-run cp "$SRC/desktop-plugin/plugin.js" "$CHIP_DIR/plugin.js"
+run cp "$SRC/desktop/plugin.js" "$CHIP_DIR/plugin.js"
 run rm -f "$CHIP_DIR/.hermes-package.json"
 done_ "chip     -> $CHIP_DIR/plugin.js"
-
-# The chip is the desktop half; a plugins/<id>/desktop/ copy would make the
-# loader adopt the folder and turn the chip off until the user toggles it.
-if [ -d "$PKG_DIR/desktop" ]; then
-  warn "removing $PKG_DIR/desktop (the chip belongs in desktop-plugins/, not in the package)"
-  run rm -rf "$PKG_DIR/desktop"
-fi
 
 step "Enabling the plugin"
 if [ -n "$HERMES_BIN" ]; then

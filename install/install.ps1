@@ -6,8 +6,11 @@
 .DESCRIPTION
   Installs BOTH halves of the plugin and turns it on:
 
-    agent-plugin\    -> %HERMES_HOME%\plugins\api-balance\           backend routes
-    desktop-plugin\  -> %HERMES_HOME%\desktop-plugins\api-balance\   status-bar chip
+    the repository root -> %HERMES_HOME%\plugins\api-balance\          backend routes
+    desktop\plugin.js   -> %HERMES_HOME%\desktop-plugins\api-balance\  status-bar chip
+
+  The repository IS the plugin package (plugin.yaml + dashboard\ + desktop\), so Hermes Desktop's
+  "Install plugin" dialog can read the same URL and install both halves itself.
 
   then enables it in plugins.enabled and restarts the gateway.
 
@@ -133,7 +136,7 @@ $HermesBin = Find-Hermes
 $RepoRoot = $null
 if ($PSScriptRoot) {
     $parent = Split-Path -Parent $PSScriptRoot
-    if (Test-Path -LiteralPath (Join-Path $parent 'agent-plugin/plugin.yaml')) { $RepoRoot = $parent }
+    if (Test-Path -LiteralPath (Join-Path $parent 'plugin.yaml')) { $RepoRoot = $parent }
 }
 
 # ---- source: local checkout, or fetch the repo -----------------------------
@@ -178,19 +181,19 @@ function Get-RepoSource {
 
     Expand-Archive -LiteralPath $zip -DestinationPath $Script:TmpDir -Force
     foreach ($dir in Get-ChildItem -LiteralPath $Script:TmpDir -Directory) {
-        if (Test-Path -LiteralPath (Join-Path $dir.FullName 'agent-plugin/plugin.yaml')) { return $dir.FullName }
+        if (Test-Path -LiteralPath (Join-Path $dir.FullName 'plugin.yaml')) { return $dir.FullName }
     }
-    Fail 'the archive has no agent-plugin\plugin.yaml'
+    Fail 'the archive has no plugin.yaml'
 }
 
 if ($Source) {
     $Src = Expand-Tilde $Source
-    if (-not (Test-Path -LiteralPath (Join-Path $Src 'agent-plugin/plugin.yaml'))) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Src 'plugin.yaml'))) {
         Fail "-Source $Src is not an api-balance checkout"
     }
 } elseif ($RepoRoot) {
     $Src = $RepoRoot
-} elseif (Test-Path -LiteralPath (Join-Path (Get-Location).Path 'agent-plugin/plugin.yaml')) {
+} elseif (Test-Path -LiteralPath (Join-Path (Get-Location).Path 'plugin.yaml')) {
     $Src = (Get-Location).Path
 } else {
     $Src = $null
@@ -247,7 +250,7 @@ try {
         Write-Ok "downloaded to $Src"
     }
 
-    $manifest = Get-Content -LiteralPath (Join-Path $Src 'agent-plugin/plugin.yaml') -Raw
+    $manifest = Get-Content -LiteralPath (Join-Path $Src 'plugin.yaml') -Raw
     $Version = 'unknown'
     if ($manifest -match '(?m)^version:\s*"?([^"\r\n]+)"?') { $Version = $Matches[1].Trim() }
 
@@ -256,40 +259,28 @@ try {
     Invoke-Step "New-Item $PkgDir" { New-Item -ItemType Directory -Path $PkgDir -Force | Out-Null }
     Invoke-Step "New-Item $ChipDir" { New-Item -ItemType Directory -Path $ChipDir -Force | Out-Null }
 
-    # Backend half: mirror agent-plugin\ into the package dir. robocopy keeps the
-    # target clean and leaves a .git from `hermes plugins install` alone.
-    $robocopy = Get-Command robocopy -ErrorAction SilentlyContinue
-    if ($robocopy) {
-        Invoke-Step "robocopy $Src\agent-plugin $PkgDir" {
-            robocopy (Join-Path $Src 'agent-plugin') $PkgDir /MIR /XD .git __pycache__ /NFL /NDL /NJH /NJS /NP | Out-Null
-            if ($LASTEXITCODE -ge 8) { Fail "robocopy failed with exit code $LASTEXITCODE" }
-            $global:LASTEXITCODE = 0
+    # Backend half: the repository root IS the package (plugin.yaml + __init__.py + dashboard\),
+    # so the parts are named instead of mirroring the whole tree (install\, READMEs, LICENSE).
+    Invoke-Step "Copy-Item package -> $PkgDir" {
+        if (Test-Path -LiteralPath $PkgDir) { Remove-Item -LiteralPath $PkgDir -Recurse -Force }
+        New-Item -ItemType Directory -Path $PkgDir -Force | Out-Null
+        foreach ($item in @('plugin.yaml', '__init__.py', 'dashboard')) {
+            $from = Join-Path $Src $item
+            if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination $PkgDir -Recurse -Force }
         }
-    } else {
-        Invoke-Step "Copy-Item $Src\agent-plugin\* $PkgDir" {
-            Copy-Item -Path (Join-Path $Src 'agent-plugin/*') -Destination $PkgDir -Recurse -Force
-            Get-ChildItem -LiteralPath $PkgDir -Directory -Filter '__pycache__' -Recurse |
-                Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-        }
+        Get-ChildItem -LiteralPath $PkgDir -Directory -Filter '__pycache__' -Recurse |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     }
     Write-Ok "backend  -> $PkgDir"
 
     # Desktop half: a standalone chip under desktop-plugins\ loads enabled by
     # default; the .hermes-package.json marker would flip it to opt-in.
     Invoke-Step "Copy-Item plugin.js -> $ChipDir" {
-        Copy-Item -LiteralPath (Join-Path $Src 'desktop-plugin/plugin.js') -Destination (Join-Path $ChipDir 'plugin.js') -Force
+        Copy-Item -LiteralPath (Join-Path $Src 'desktop/plugin.js') -Destination (Join-Path $ChipDir 'plugin.js') -Force
         $marker = Join-Path $ChipDir '.hermes-package.json'
         if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
     }
     Write-Ok "chip     -> $(Join-Path $ChipDir 'plugin.js')"
-
-    # A plugins\<id>\desktop\ copy would make the loader adopt the folder and
-    # leave the chip off until the user toggles it.
-    $strayDesktop = Join-Path $PkgDir 'desktop'
-    if (Test-Path -LiteralPath $strayDesktop) {
-        Write-Warn "removing $strayDesktop (the chip belongs in desktop-plugins, not in the package)"
-        Invoke-Step "Remove-Item $strayDesktop -Recurse -Force" { Remove-Item -LiteralPath $strayDesktop -Recurse -Force }
-    }
 
     Write-Step 'Enabling the plugin'
     if ($HermesBin) {
