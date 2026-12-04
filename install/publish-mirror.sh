@@ -39,6 +39,11 @@ cp "$REPO_ROOT/desktop/plugin.js" "$DEST/plugin.js"
 chmod 644 "$DEST"/*
 chmod 755 "$DEST/install.sh"
 
+# A git bundle of the same tree: "Install from file" wants a repository on disk, and a bundle is one
+# file that clones like a repo — the token-free way to install on a machine that cannot reach the
+# private repository.
+git -C "$REPO_ROOT" bundle create "$DEST/api-balance.bundle" --all >/dev/null 2>&1 || true
+
 VERSION=$(grep -m1 '^version:' "$REPO_ROOT/plugin.yaml" | sed -E 's/.*"([^"]+)".*/\1/; s/^version:[[:space:]]*//' || true)
 COMMIT=$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
 printf '%s %s\n' "${VERSION:-unknown}" "$COMMIT" > "$DEST/version.txt"
