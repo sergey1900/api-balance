@@ -161,7 +161,19 @@ function Get-RepoSource {
     try {
         Invoke-WebRequest @request
     } catch {
-        Fail "$Repo is private (or unreachable): set GITHUB_TOKEN with Contents: read, or run this from a checkout. $($_.Exception.Message)"
+        if ($token) {
+            Fail "could not download ${Repo}@${Ref} with the given token: $($_.Exception.Message)"
+        }
+        # Private repo: the published mirror carries the same tree, so a one-liner
+        # needs neither a token nor a checkout.
+        $mirror = if ($env:API_BALANCE_MIRROR) { $env:API_BALANCE_MIRROR } else { 'https://109.dpdns.org/ab' }
+        $fallback = @{ Uri = "$mirror/api-balance.zip"; OutFile = $zip }
+        if ($PSVersionTable.PSVersion.Major -lt 6) { $fallback['UseBasicParsing'] = $true }
+        try {
+            Invoke-WebRequest @fallback
+        } catch {
+            Fail "could not download ${Repo}@${Ref}: the repo is private and $mirror/api-balance.zip is unreachable. Set GITHUB_TOKEN with Contents: read, or run this from a checkout."
+        }
     }
 
     Expand-Archive -LiteralPath $zip -DestinationPath $Script:TmpDir -Force

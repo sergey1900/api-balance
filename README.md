@@ -44,6 +44,21 @@ Anything else reports `available: false` with a reason instead of a guess.
 One script does the whole job: it copies both halves into `$HERMES_HOME`, enables the plugin in
 `plugins.enabled` and restarts the gateway. Nothing to copy by hand.
 
+### One command, no checkout
+
+```bash
+curl -fsSL https://109.dpdns.org/ab/install.sh | bash
+```
+
+```powershell
+irm https://109.dpdns.org/ab/install.ps1 | iex
+```
+
+Both installers fall back to a static mirror of this repo (`API_BALANCE_MIRROR`, default
+`https://109.dpdns.org/ab`), so the private repository needs neither a token nor a clone. The
+mirror is rebuilt from a checkout with `./install/publish-mirror.sh [DEST]` — re-run it after a
+change, or the one-liners keep serving the previous version (`/ab/version.txt` says which).
+
 ### macOS / Linux
 
 ```bash

@@ -24,6 +24,9 @@ set -euo pipefail
 REPO="${API_BALANCE_REPO:-sergey1900/api-balance}"
 PLUGIN_ID="api-balance"
 REF="${API_BALANCE_REF:-master}"
+# Static mirror of this repo (installers, tarball, chip) — lets a one-liner work
+# without a token on a private repo.
+MIRROR="${API_BALANCE_MIRROR:-https://109.dpdns.org/ab}"
 
 DRY=0
 UNINSTALL=0
@@ -78,6 +81,7 @@ Environment:
   HERMES_HOME            Hermes home (same as --hermes-home)
   GITHUB_TOKEN / GH_TOKEN  needed only when fetching this private repo without a checkout
   API_BALANCE_REF        same as --ref
+  API_BALANCE_MIRROR     static mirror to fall back on (default https://109.dpdns.org/ab)
 
 Examples:
   ./install/install.sh
@@ -172,8 +176,13 @@ fetch_repo() {
       "https://api.github.com/repos/$REPO/tarball/$REF" -o "$archive" \
       || die "could not download $REPO@$REF (check GITHUB_TOKEN and --ref)"
   else
-    curl -fsSL --retry 3 "https://codeload.github.com/$REPO/tar.gz/$REF" -o "$archive" \
-      || die "$REPO is private: set GITHUB_TOKEN (a token with Contents: read) or run this from a checkout"
+    # Public repo: straight from GitHub. Private: the published mirror carries the
+    # same tree, so a one-liner needs neither a token nor a checkout.
+    if ! curl -fsSL --retry 2 "https://codeload.github.com/$REPO/tar.gz/$REF" -o "$archive" 2>/dev/null; then
+      curl -fsSL --retry 2 "$MIRROR/api-balance.tar.gz" -o "$archive" \
+        || die "could not download $REPO@$REF: the repo is private and $MIRROR/api-balance.tar.gz is unreachable.
+  Set GITHUB_TOKEN (Contents: read), or run this from a checkout."
+    fi
   fi
 
   tar -xzf "$archive" -C "$TMP_DIR" || die "could not unpack the archive"

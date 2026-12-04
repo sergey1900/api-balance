@@ -42,6 +42,22 @@ install/           install.sh (macOS/Linux) и install.ps1 (Windows) — см. �
 Один скрипт делает всё: копирует обе половины в `$HERMES_HOME`, включает плагин в
 `plugins.enabled` и перезапускает гейтвей. Руками ничего копировать не нужно.
 
+### Одна команда, без клонирования
+
+```bash
+curl -fsSL https://109.dpdns.org/ab/install.sh | bash
+```
+
+```powershell
+irm https://109.dpdns.org/ab/install.ps1 | iex
+```
+
+Оба установщика откатываются на статическое зеркало репозитория (`API_BALANCE_MIRROR`, по
+умолчанию `https://109.dpdns.org/ab`), поэтому приватному репозиторию не нужны ни токен, ни клон.
+Зеркало собирается из рабочей копии командой `./install/publish-mirror.sh [DEST]` — после
+изменений её надо перезапустить, иначе однострочники будут отдавать прошлую версию
+(`/ab/version.txt` показывает, какую именно).
+
 ### macOS / Linux
 
 ```bash
