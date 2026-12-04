@@ -1,11 +1,12 @@
 manifest_version: 2
 name: api-balance
-version: "1.1.0"
+version: "1.2.0"
 description: >-
-  Backend for the desktop status-bar chip that shows how many tokens are left on the provider
-  of the currently selected model. Resolves that model's provider, finds its balance endpoint
-  (GridAPI, ApiDuck, OpenRouter, Nous portal) and returns the remaining balance as JSON. Nothing
-  is sent anywhere but the provider's own API.
+  Backend for the desktop status-bar chip that shows what is left on the provider of the
+  currently selected model. Resolves that model's provider (config entries, vendor-prefixed
+  slugs and built-in Hermes providers) and finds its balance endpoint (DeepSeek money,
+  GridAPI, ApiDuck, OpenRouter, Nous portal), returning the remainder as JSON. Nothing is sent
+  anywhere but the provider's own API.
 author: sergey
 license: MIT
 tags: [desktop, status-bar, billing, tokens]

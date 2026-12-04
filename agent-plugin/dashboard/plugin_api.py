@@ -3,12 +3,14 @@
 One job: answer "how many tokens are left on the provider this profile runs on?" as JSON, so
 the desktop chip never holds a credential or talks to a provider directly.
 
-Balance lookups are per-provider and best-effort. Three shapes are known today:
+Balance lookups are per-provider and best-effort. Four shapes are known today:
 
 * ``token_balance``    — ApiDuck-style ``GET /v1/balance`` (``{"object":"balance","token_balance":N}``).
 * ``credit``           — GridAPI-style ``GET /portal-api/me`` (``limit``/``used``/``remaining`` in
                          "billed" token units, not raw tokens).
 * ``currency``         — OpenRouter-style ``GET /api/v1/credits`` (dollar credits).
+* DeepSeek money       — ``GET /user/balance`` (``balance_infos[]`` with a currency string and
+                         ``total_balance`` as text; a CN account answers with both CNY and USD).
 
 A provider that matches none of these reports ``available: false`` with a reason instead of a
 guess — the chip then shows nothing, which is the contract the user asked for ("if available").
@@ -19,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Optional
@@ -66,6 +69,60 @@ def _config() -> dict[str, Any]:
         return {}
 
 
+def _builtin_provider(name: str) -> Optional[tuple[str, str, str, tuple[str, ...]]]:
+    """``(key, label, base_url, key_envs)`` for a BUILT-IN provider id or alias, else ``None``.
+
+    A provider the config never mentions (``deepseek``, ``anthropic``, …) still owns a base URL
+    and a key env var in Hermes itself; without this the resolver would report the config
+    default's provider for a session that switched to a built-in one.
+    """
+    try:
+        from hermes_cli.auth import PROVIDER_REGISTRY  # type: ignore
+        from hermes_cli.providers import ALIASES  # type: ignore
+    except Exception:  # noqa: BLE001 - an older Hermes without the table just has no built-ins
+        return None
+    candidate = (name or "").strip().lower()
+    entry = PROVIDER_REGISTRY.get(candidate) or PROVIDER_REGISTRY.get(ALIASES.get(candidate, ""))
+    if entry is None:
+        return None
+    key_env_var = str(getattr(entry, "base_url_env_var", "") or "")
+    base_url = (_env_value(key_env_var) if key_env_var else "") or str(getattr(entry, "inference_base_url", "") or "")
+    if not base_url:
+        return None
+    key_envs = tuple(str(name) for name in (getattr(entry, "api_key_env_vars", ()) or ()))
+    return (str(getattr(entry, "id", candidate)), str(getattr(entry, "name", "") or ""), base_url.rstrip("/"), key_envs)
+
+
+def _builtin_key(key_envs: tuple[str, ...]) -> Optional[str]:
+    """The first configured key among a built-in provider's env vars."""
+    for name in key_envs:
+        value = _env_value(name)
+        if value:
+            return value
+    return None
+
+
+def _builtin_for_model(slug: str) -> Optional[tuple[str, str, str, tuple[str, ...]]]:
+    """The built-in provider whose shipped catalog lists ``slug`` (a keyed one wins)."""
+    if not slug:
+        return None
+    try:
+        from hermes_cli.models_catalog_static import _PROVIDER_MODELS  # type: ignore
+    except Exception:  # noqa: BLE001 - no catalog, no guess
+        return None
+    unkeyed: Optional[tuple[str, str, str, tuple[str, ...]]] = None
+    for provider_id, models in _PROVIDER_MODELS.items():
+        if slug not in models:
+            continue
+        found = _builtin_provider(str(provider_id))
+        if found is None:
+            continue
+        if _builtin_key(found[3]):
+            return found
+        unkeyed = unkeyed or found
+    return unkeyed
+
+
 def _entry_models(entry: dict[str, Any]) -> set[str]:
     """The model ids a provider entry can serve: its ``model`` pick plus any ``models`` map."""
     models: set[str] = set()
@@ -95,8 +152,10 @@ def _active_provider(config: dict[str, Any], requested_model: str = "") -> tuple
     ``requested_model`` — the model slug the desktop composer currently shows. The chip asks for
     THAT model's balance, not the config default: a session running an Apiduck model must read
     Apiduck's key even though ``model:`` still points at the config default. Resolution order:
-    the config default block on an exact match, then a ``providers:``/``custom_providers:`` entry
-    naming the slug as its own default, then any entry that merely lists the slug; anything else
+    a ``vendor/`` prefix (config entry by that name, else a built-in provider), the config default
+    block on an exact match, then a ``providers:``/``custom_providers:`` entry naming the slug as
+    its own default, then any entry that merely lists the slug, then a BUILT-IN provider whose
+    shipped catalog lists it (``deepseek-flash`` → DeepSeek's own API, key present). Anything else
     falls back to the config default (the chip then reports what it actually read).
     """  # noqa: D205
     model_cfg = config.get("model") if isinstance(config.get("model"), dict) else {}
@@ -111,15 +170,35 @@ def _active_provider(config: dict[str, Any], requested_model: str = "") -> tuple
         base_url = str(entry.get("base_url") or base_url).strip()
         key_env = str(entry.get("key_env") or key_env).strip()
 
+    def apply_builtin(builtin: tuple[str, str, str, tuple[str, ...]]) -> None:
+        nonlocal key, base_url, key_env
+        key, base_url = builtin[0], builtin[2]
+        key_env = builtin[3][0] if builtin[3] else ""
+
+    customs = config.get("custom_providers")
+    entries: list[tuple[str, dict[str, Any]]] = [
+        ("custom", c) for c in (customs if isinstance(customs, list) else []) if isinstance(c, dict)
+    ]
+    providers_map = config.get("providers")
+    entries += [(str(name), e) for name, e in (providers_map.items() if isinstance(providers_map, dict) else [])
+                if isinstance(e, dict)]
+
+    # ``vendor/model`` names its own provider: ``deepseek/deepseek-flash`` is DeepSeek's own API,
+    # not the aggregator the config default happens to point at.
+    prefix, _, bare = want.partition("/")
+    if bare and prefix:
+        named = next((entry for entry_key, entry in entries if entry_key == prefix), None)
+        if named is not None:
+            apply(named, prefix)
+            want = bare
+        else:
+            builtin = _builtin_provider(prefix)
+            if builtin is not None:
+                apply_builtin(builtin)
+                want = bare
+
     # The config default block is the owner of its own default model.
     if want and want != str(model_cfg.get("default") or "").strip():
-        customs = config.get("custom_providers")
-        entries: list[tuple[str, dict[str, Any]]] = [
-            ("custom", c) for c in (customs if isinstance(customs, list) else []) if isinstance(c, dict)
-        ]
-        providers_map = config.get("providers")
-        entries += [(str(name), e) for name, e in (providers_map.items() if isinstance(providers_map, dict) else [])
-                    if isinstance(e, dict)]
         # Exact defaults first: a slug both providers list resolves to the one that claims it.
         for entry_key, entry in entries:
             if _entry_default(entry) == want:
@@ -130,6 +209,11 @@ def _active_provider(config: dict[str, Any], requested_model: str = "") -> tuple
                 if want in _entry_models(entry):
                     apply(entry, entry_key)
                     break
+            else:
+                # No config entry owns the slug: it can still be a built-in provider's model.
+                builtin = _builtin_for_model(want)
+                if builtin is not None:
+                    apply_builtin(builtin)
 
     providers = config.get("providers") if isinstance(config.get("providers"), dict) else {}
     entry = providers.get(key) if isinstance(providers.get(key), dict) else {}
@@ -259,6 +343,57 @@ def _balance_currency_shape(base_url: str, api_key: Optional[str]) -> Optional[d
     }
 
 
+def _money(value: Any) -> Optional[float]:
+    """A provider's money field as a float — DeepSeek sends decimal STRINGS (``"63.34"``)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip().replace(",", ""))
+        except ValueError:
+            return None
+    return None
+
+
+def _balance_deepseek_shape(base_url: str, api_key: Optional[str]) -> Optional[dict]:
+    """DeepSeek: ``GET <root>/user/balance`` → ``balance_infos[]`` per currency, in money.
+
+    The account holds one row per currency (a CN account answers ``CNY`` with the real money and
+    ``USD`` at 0.00), so the row that actually carries a balance is the one reported.
+    """
+    root = base_url[:-3] if base_url.endswith("/v1") else base_url
+    path = f"{root}/user/balance"
+    payload, error = _get_json(path, api_key)
+    if payload is None:
+        if error and error.startswith("HTTP 401"):
+            return {"available": False, "reason": "unauthorized", "endpoint": path}
+        return None
+    infos = payload.get("balance_infos")
+    rows = [
+        row for row in (infos if isinstance(infos, list) else [])
+        if isinstance(row, dict) and _money(row.get("total_balance")) is not None
+    ]
+    if not rows:
+        return None
+    row = next((item for item in rows if (_money(item.get("total_balance")) or 0) > 0), rows[0])
+    return {
+        "available": True,
+        "kind": "currency",
+        "remaining": float(_money(row.get("total_balance")) or 0.0),
+        "used": None,
+        "total": None,
+        "unit": "money",
+        "currency": str(row.get("currency") or "").strip().upper(),
+        "granted": _money(row.get("granted_balance")),
+        "topped_up": _money(row.get("topped_up_balance")),
+        # DeepSeek's own "is the account funded enough to serve calls" flag.
+        "spendable": bool(payload.get("is_available", True)),
+        "endpoint": path,
+    }
+
+
 def _nous_shape(api_key: Optional[str], config: dict[str, Any]) -> Optional[dict]:
     """Nous portal: the same account read ``/usage`` uses (subscription + credit balances)."""
     try:
@@ -310,6 +445,10 @@ def _read_balance(requested_model: str = "") -> dict[str, Any]:
             if isinstance(custom, dict) and str(custom.get("base_url") or "").rstrip("/") == base_url:
                 label = str(custom.get("name") or "").strip()
                 break
+    if not label:
+        # A built-in provider names itself (``deepseek`` → ``DeepSeek``).
+        builtin = _builtin_provider(provider)
+        label = builtin[1] if builtin else ""
     result["provider_label"] = label or provider
     if not base_url:
         result["reason"] = "no_endpoint"
@@ -323,6 +462,15 @@ def _read_balance(requested_model: str = "") -> dict[str, Any]:
         if nous:
             result.update(nous)
             result["available"] = True
+            return result
+
+    # DeepSeek first: it is the only provider whose balance is money in a NON-dollar currency,
+    # and its ``/user/balance`` path sits beside the OpenAI-compatible ``/v1``.
+    if provider == "deepseek" or "deepseek.com" in (urllib.parse.urlsplit(base_url).hostname or ""):
+        deepseek = _balance_deepseek_shape(base_url, api_key)
+        if deepseek is not None:
+            result.update(deepseek)
+            result["available"] = bool(deepseek.get("available"))
             return result
 
     refused: Optional[dict] = None

@@ -1,7 +1,8 @@
 # API Balance
 
-Status-bar chip for the Hermes Desktop app: shows how many tokens are left on the provider of
-the **currently selected model** — not just the profile's configured default.
+Status-bar chip for the Hermes Desktop app: shows how much is left on the provider of the
+**currently selected model** — not just the profile's configured default. Token providers are
+read in tokens, DeepSeek in money (the account's own currency).
 
 ![chip](https://img.shields.io/badge/status-beta-orange) — a personal plugin, not shipped with Hermes.
 
@@ -9,10 +10,11 @@ README in Russian: [README.ru.md](README.ru.md)
 
 ## What it does
 
-- The chip sits in the status bar (right area): **icon · `Provider: 12.8M`**.
+- The chip sits in the status bar (right area): **icon · `Provider: 12.8M`** or **`DeepSeek: ¥63.29`**.
 - It subscribes to the desktop composer's live model (`host.state.model`). Switching the model
   in the composer instantly re-reads the balance from that model's provider.
-- The popover shows a breakdown: provider, model, limit, used, requests, last request.
+- The popover shows a breakdown: provider, model, currency, limit, used, topped up, granted,
+  requests, last request.
 - A provider with no balance API renders nothing — no fake zeros.
 
 ## Layout
@@ -25,8 +27,9 @@ install/           install.sh (macOS/Linux) and install.ps1 (Windows) — see In
 
 The chip holds no credentials: it calls `GET /api/plugins/api-balance/balance?model=<slug>`
 through `ctx.rest`, and the backend resolves the provider that owns that model
-(`model:` config default → a `providers:`/`custom_providers:` entry naming the slug as its own
-default → any entry listing the slug), then hits the provider's own balance endpoint.
+(a `vendor/` prefix → the `model:` config default → a `providers:`/`custom_providers:` entry
+naming the slug as its own default → any entry listing the slug → a built-in Hermes provider
+whose catalog lists it), then hits the provider's own balance endpoint.
 
 ## Known balance shapes
 
@@ -35,6 +38,7 @@ default → any entry listing the slug), then hits the provider's own balance en
 | `token_balance` | ApiDuck-style | `GET <root>/v1/balance` → `{"token_balance": N}` |
 | `credit` | GridAPI-style | `GET <root>/portal-api/me` → limit/used/remaining (billed units) |
 | `currency` | OpenRouter-style | `GET <root>/api/v1/credits` → dollar credits |
+| money | DeepSeek | `GET <root>/user/balance` → `balance_infos[]` per currency (`"63.34"` CNY/USD) |
 | portal account | Nous | cached portal account info (paid credits) |
 
 Anything else reports `available: false` with a reason instead of a guess.

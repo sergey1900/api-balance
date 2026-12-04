@@ -1,6 +1,7 @@
 /**
- * API Balance — a status-bar chip that shows how many tokens are left on the inference
- * provider the current profile runs on.
+ * API Balance — a status-bar chip that shows how much is left on the inference
+ * provider the current profile runs on (tokens for token providers, money for
+ * DeepSeek).
  *
  * The chip holds no credentials and never talks to a provider: it reads
  * `GET /api/plugins/api-balance/balance` through `ctx.rest`, which resolves the active
@@ -48,6 +49,9 @@ const EN = {
   used: 'Used',
   total: 'Limit',
   requests: 'Requests',
+  currency: 'Currency',
+  granted: 'Granted',
+  topUp: 'Topped up',
   lastUsed: 'Last request',
   open: 'Open provider console',
   reasonNoEndpoint: 'No endpoint configured for the active provider.',
@@ -70,6 +74,9 @@ const LOCALES = {
     used: 'Израсходовано',
     total: 'Лимит',
     requests: 'Запросов',
+    currency: 'Валюта',
+    granted: 'Бонусы',
+    topUp: 'Пополнено',
     lastUsed: 'Последний запрос',
     open: 'Открыть консоль провайдера',
     reasonNoEndpoint: 'У активного провайдера не настроен endpoint.',
@@ -113,10 +120,24 @@ const CSS = `
 .tb-actions{display:flex;gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid var(--ui-stroke-secondary)}
 `
 
-/** 85_163_956 → "85.2M"; keeps the chip narrow at any balance. */
-function compact(value, unit) {
+const CURRENCY_SYMBOLS = { CNY: '¥', USD: '$', EUR: '€', GBP: '£', RUB: '₽', JPY: '¥', KRW: '₩', HKD: 'HK$' }
+
+/** Money as text: "¥63.29", "1 234.50 €" — the provider's own currency, never a guessed one. */
+function moneyText(value, currency, digits = 2) {
   if (!Number.isFinite(value)) {
     return '—'
+  }
+  const symbol = CURRENCY_SYMBOLS[currency] || (currency ? `${currency} ` : '')
+  return `${symbol}${value.toFixed(digits).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')}`
+}
+
+/** 85_163_956 → "85.2M"; keeps the chip narrow at any balance. */
+function compact(value, unit, currency) {
+  if (!Number.isFinite(value)) {
+    return '—'
+  }
+  if (unit === 'money') {
+    return moneyText(value, currency)
   }
   if (unit === 'usd') {
     return `$${value < 10 ? value.toFixed(2) : Math.round(value)}`
@@ -132,14 +153,33 @@ function compact(value, unit) {
   return String(Math.round(value))
 }
 
-function exact(value, unit) {
+function exact(value, unit, currency) {
   if (!Number.isFinite(value)) {
     return '—'
+  }
+  if (unit === 'money') {
+    return moneyText(value, currency)
   }
   if (unit === 'usd') {
     return `$${value.toFixed(2)}`
   }
   return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
+}
+
+/** Low on credit: a tenth of a known limit, or literally nothing left on a no-limit provider. */
+function lowBalance(data) {
+  if (!data) {
+    return false
+  }
+  if (data.total) {
+    return data.remaining / data.total < 0.1
+  }
+  return Number.isFinite(data.remaining) && data.remaining <= 0
+}
+
+/** " CNY" after a money amount: "¥" alone does not say which currency the provider billed in. */
+function amountCode(data) {
+  return data.unit === 'money' && data.currency ? ` ${data.currency}` : ''
 }
 
 function Chip() {
@@ -154,15 +194,15 @@ function Chip() {
   if (data && !data.available) {
     return null
   }
-  const state = !data ? 'idle' : data.total && data.remaining / data.total < 0.1 ? 'warn' : 'ok'
+  const state = !data ? 'idle' : data.spendable === false ? 'error' : lowBalance(data) ? 'warn' : 'ok'
 
   // "GridAPI: 49.2M" — the provider the number belongs to rides between the icon and the digits,
   // so a switch of model is visible in the bar itself, not only in the popover.
   const providerName = data?.provider_label || data?.provider || ''
-  const label = !data ? '…' : [providerName && `${providerName}:`, compact(data.remaining, data.unit)]
+  const label = !data ? '…' : [providerName && `${providerName}:`, compact(data.remaining, data.unit, data.currency)]
     .filter(Boolean)
     .join(' ')
-  const tip = !data ? t('loading') : `${t('title')}: ${exact(data.remaining, data.unit)} · ${providerName || data.provider}`
+  const tip = !data ? t('loading') : `${t('title')}: ${exact(data.remaining, data.unit, data.currency)}${amountCode(data)} · ${providerName || data.provider}`
 
   return jsxs(Popover, {
     open,
@@ -213,14 +253,15 @@ function Panel({ data, query, t }) {
     ] })
   }
   const pct = data.total ? Math.max(0, Math.min(100, (data.remaining / data.total) * 100)) : null
-  const amount = data.unit === 'usd'
-    ? `$${data.remaining.toFixed(2)}`
-    : exact(data.remaining, data.unit)
+  const amount = exact(data.remaining, data.unit, data.currency)
   const rows = [
     [t('provider'), data.provider_label || data.label || data.provider],
     [t('model'), data.model],
-    data.total != null && [t('total'), exact(data.total, data.unit)],
-    data.used != null && [t('used'), exact(data.used, data.unit)],
+    data.currency && [t('currency'), data.currency],
+    data.total != null && [t('total'), exact(data.total, data.unit, data.currency)],
+    data.used != null && [t('used'), exact(data.used, data.unit, data.currency)],
+    data.topped_up != null && [t('topUp'), exact(data.topped_up, data.unit, data.currency)],
+    data.granted != null && [t('granted'), exact(data.granted, data.unit, data.currency)],
     data.requests != null && [t('requests'), String(data.requests)],
     data.last_used_at && [t('lastUsed'), new Date(data.last_used_at).toLocaleString()]
   ].filter(Boolean)
@@ -245,7 +286,7 @@ function Panel({ data, query, t }) {
 export default {
   id: ID,
   name: 'API Balance',
-  description: 'Remaining tokens on the provider of the selected model, with a breakdown popover.',
+  description: 'Remaining balance (tokens or money) on the provider of the selected model, with a breakdown popover.',
   register(ctx) {
     rest = ctx.rest
     ctx.i18n.register(LOCALES)
